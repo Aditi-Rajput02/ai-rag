@@ -1,0 +1,69 @@
+# ============================================================
+# RAG Complete System — Docker Compose
+#
+# Services:
+#   backend  → Flask API (port 5000) with ffmpeg + Chromium
+#   frontend → React app (port 3000)  [optional, comment out if not needed]
+#
+# Usage:
+#   docker compose up --build        # build & start everything
+#   docker compose up -d             # start in background (detached)
+#   docker compose down              # stop & remove containers
+#   docker compose logs -f backend   # tail backend logs
+# ============================================================
+
+services:
+
+  # ── Backend (Flask + ffmpeg + Chromium + Playwright) ──────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: rag-backend
+    ports:
+      - "5000:5000"
+    environment:
+      # ── Required ──────────────────────────────────────────
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      # ── Optional overrides ────────────────────────────────
+      - FLASK_ENV=${FLASK_ENV:-production}
+      - PYTHONUNBUFFERED=1
+      # Tell Selenium to use system Chromium inside container
+      - CHROME_BIN=/usr/bin/chromium
+      - CHROMEDRIVER_PATH=/usr/bin/chromedriver
+    volumes:
+      # Persist ChromaDB vector store between restarts
+      - chroma_data:/app/chroma_db
+      # Persist uploaded documents
+      - documents_data:/app/documents
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/query",
+             "-X", "POST", "-H", "Content-Type: application/json",
+             "-d", "{\"question\":\"ping\"}"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ── Frontend (React + nginx reverse proxy) ─────────────────
+  # nginx proxies /api/* → http://backend:5000/*
+  # No REACT_APP_BACKEND_URL needed — the proxy handles routing.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: rag-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+# ── Named volumes (data persists across docker compose down) ─
+volumes:
+  chroma_data:
+    driver: local
+  documents_data:
+    driver: local
