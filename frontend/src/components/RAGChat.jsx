@@ -15,6 +15,11 @@ function RAGChat() {
   const [pipelineTranscript, setPipelineTranscript] = useState('');
   const [pipelineSources, setPipelineSources] = useState([]);
   const [pipelinePageHtml, setPipelinePageHtml] = useState('');
+  // HTML Extractor state
+  const [extractedHtml, setExtractedHtml] = useState('');
+  const [extractHtmlStats, setExtractHtmlStats] = useState(null);
+  const [htmlVideoUrls, setHtmlVideoUrls] = useState([]);
+  const [muxVideo, setMuxVideo] = useState(null);
 
   const handleUpload = async ({ url, file }) => {
     setLoading(true);
@@ -124,6 +129,61 @@ function RAGChat() {
     setLoading(false);
   };
 
+  const handleExtractHtml = async ({ page_url, username, password, login_url }) => {
+    setLoading(true);
+    setExtractedHtml('');
+    setExtractHtmlStats(null);
+    try {
+      // Start async job
+      const startResp = await axios.post(`${BACKEND}/extract-html`, {
+        page_url, username, password, login_url,
+      });
+      const { job_id } = startResp.data;
+      console.log(`[HTMLExtract] Job started: ${job_id}`);
+
+      // Poll for result every 3 seconds, max 120 seconds
+      const result = await new Promise((resolve, reject) => {
+        let elapsed = 0;
+        const POLL_INTERVAL = 3000;
+        const MAX_WAIT = 120000; // 2 minutes
+        const interval = setInterval(async () => {
+          elapsed += POLL_INTERVAL;
+          try {
+            const statusResp = await axios.get(`${BACKEND}/extract-html-status/${job_id}`);
+            const { status, error } = statusResp.data;
+            console.log(`[HTMLExtract] Status: ${status} (${elapsed / 1000}s elapsed)`);
+            if (status === 'done') {
+              clearInterval(interval);
+              resolve(statusResp.data);
+            } else if (status === 'error') {
+              clearInterval(interval);
+              reject(new Error(error || 'HTML extraction failed'));
+            } else if (elapsed >= MAX_WAIT) {
+              clearInterval(interval);
+              reject(new Error('HTML extraction timed out after 2 minutes. The page may be too slow or unreachable.'));
+            }
+          } catch (err) {
+            clearInterval(interval);
+            reject(err);
+          }
+        }, POLL_INTERVAL);
+      });
+
+      setExtractedHtml(result.html || '');
+      setExtractHtmlStats({
+        htmlSizeKb: result.html_size_kb,
+        inlineCssCount: result.inline_css_count,
+      });
+      setHtmlVideoUrls(result.video_urls || []);
+      setMuxVideo(result.mux_video || null);
+    } catch (error) {
+      console.error(error);
+      const msg = error.response?.data?.error || error.message || 'Unknown error';
+      alert(`❌ HTML Extraction failed:\n${msg}`);
+    }
+    setLoading(false);
+  };
+
   const handleQuery = async () => {
     if (!question) return;
     setLoading(true);
@@ -143,11 +203,16 @@ function RAGChat() {
         onUpload={handleUpload}
         onTranscribeSkoolPage={handleTranscribeSkoolPage}
         onRunAgentPipeline={handleRunAgentPipeline}
+        onExtractHtml={handleExtractHtml}
         loading={loading}
         transcript={transcript}
         pipelineTranscript={pipelineTranscript}
         pipelineSources={pipelineSources}
         pipelinePageHtml={pipelinePageHtml}
+        extractedHtml={extractedHtml}
+        extractHtmlStats={extractHtmlStats}
+        htmlVideoUrls={htmlVideoUrls}
+        muxVideo={muxVideo}
       />
 
       <div className="query-section">

@@ -11,6 +11,7 @@ from video_extractor import (
     transcribe_skool_page_with_browser,
 )
 from agentic_pipeline import run_pipeline
+from htmlextract import extract_html_and_css
 from config import OPENAI_API_KEY
 import os
 import tempfile
@@ -217,6 +218,99 @@ def pipeline_status(job_id):
         "full_text": result.get("full_text", ""),
         "page_html": result.get("page_html", ""),
         "warning": result.get("error"),
+    })
+
+
+@app.route('/extract-html', methods=['POST'])
+def extract_html():
+    """
+    Render a page with Playwright, extract its full HTML and all CSS
+    (both external stylesheets and inline <style> blocks).
+
+    Runs asynchronously — returns a job_id immediately.
+    Poll /extract-html-status/<job_id> for results.
+
+    Expected JSON body:
+    {
+        "page_url"  : "https://example.com/page",   (required)
+        "username"  : "you@example.com",             (optional)
+        "password"  : "your_password",               (optional)
+        "login_url" : "https://example.com/login"    (optional)
+    }
+    """
+    data = request.json
+    if not data or 'page_url' not in data:
+        return jsonify({"error": "page_url is required"}), 400
+
+    job_id = str(uuid.uuid4())
+    with _jobs_lock:
+        _jobs[job_id] = {"status": "running", "result": None, "type": "html_extract"}
+
+    def _run():
+        try:
+            result = extract_html_and_css(
+                page_url=data["page_url"],
+                username=data.get("username", ""),
+                password=data.get("password", ""),
+                login_url=data.get("login_url", ""),
+            )
+            with _jobs_lock:
+                # Only treat as error if there's an error message AND no HTML was returned
+                has_error = bool(result.get("error")) and not result.get("html")
+                if has_error:
+                    _jobs[job_id] = {"status": "error", "result": result, "type": "html_extract"}
+                else:
+                    _jobs[job_id] = {"status": "done", "result": result, "type": "html_extract"}
+        except Exception as e:
+            with _jobs_lock:
+                _jobs[job_id] = {
+                    "status": "error",
+                    "result": {"error": str(e), "html": "", "inline_css_count": 0, "html_size_kb": 0,
+                               "video_src": None, "storyboard_vtt": None, "video_urls": [], "mux_video": None},
+                    "type": "html_extract",
+                }
+
+    threading.Thread(target=_run, daemon=True).start()
+
+    return jsonify({
+        "status": "started",
+        "job_id": job_id,
+        "message": f"Extraction started. Poll /extract-html-status/{job_id} for results.",
+    })
+
+
+@app.route('/extract-html-status/<job_id>', methods=['GET'])
+def extract_html_status(job_id):
+    """Poll this endpoint to check the status of an HTML extraction job."""
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+
+    if not job:
+        return jsonify({"error": "Job not found"}), 404
+
+    if job["status"] == "running":
+        return jsonify({"status": "running", "job_id": job_id})
+
+    result = job["result"]
+
+    if job["status"] == "error":
+        return jsonify({
+            "status": "error",
+            "job_id": job_id,
+            "error": result.get("error", "Unknown error"),
+        })
+
+    # done
+    return jsonify({
+        "status": "done",
+        "job_id": job_id,
+        "html": result.get("html", ""),
+        "inline_css_count": result.get("inline_css_count", 0),
+        "html_size_kb": result.get("html_size_kb", 0),
+        "video_src": result.get("video_src"),
+        "storyboard_vtt": result.get("storyboard_vtt"),
+        "video_urls": result.get("video_urls", []),
+        "mux_video": result.get("mux_video"),
     })
 
 

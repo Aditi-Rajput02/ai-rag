@@ -249,14 +249,23 @@ def render_page_with_playwright(page_url, username="", password="", login_url=""
 
     intercepted_video_urls = []
 
-    # Capture Skool HLS streams, Mux, Loom URLs — broad pattern
+    # Capture ALL common video CDN / streaming URLs — broad pattern
     VIDEO_PATTERNS = re.compile(
-        r"(stream\.video\.skool\.com|stream\.mux\.com|video\.skool\.com|image\.video\.skool\.com|\.m3u8|loom\.com/share|loom\.com/embed)",
+        r"(stream\.video\.skool\.com|stream\.mux\.com|video\.skool\.com|image\.video\.skool\.com"
+        r"|\.m3u8"
+        r"|loom\.com/share|loom\.com/embed"
+        r"|youtube\.com/watch|youtu\.be/"
+        r"|player\.vimeo\.com|vimeo\.com/\d"
+        r"|wistia\.com|fast\.wistia"
+        r"|bunny\.net"
+        r"|\.mp4|\.webm|\.m4a"
+        r")",
         re.IGNORECASE,
     )
-    # Exclude thumbnails, images, storyboards, VTT
+    # Exclude thumbnails, images, storyboards, VTT, analytics
     EXCLUDE_PATTERNS = re.compile(
-        r"(thumbnail|\.png|\.jpg|\.jpeg|\.gif|\.webp|storyboard|/poster|\.vtt)",
+        r"(thumbnail|\.png|\.jpg|\.jpeg|\.gif|\.webp|storyboard|/poster|\.vtt"
+        r"|analytics|tracking|beacon|pixel|gtm|ga\.js|fbevents)",
         re.IGNORECASE,
     )
 
@@ -534,36 +543,43 @@ def render_page_with_playwright(page_url, username="", password="", login_url=""
 
 def extract_video_urls_from_dom(page_source, intercepted_urls=None):
     """
-    Stage 2: Extract ONLY Skool HLS streams and Loom video URLs.
+    Stage 2: Extract video URLs from intercepted network requests + rendered DOM.
 
-    Accepted sources:
-      1. Skool HLS (.m3u8) intercepted from network — these are the real streams
-         behind blob:https://www.skool.com/... MediaSource URLs
-      2. Loom share/embed URLs
-
-    Everything else (YouTube, Vimeo, mp4, generic) is ignored.
+    Accepted sources (in priority order):
+      1. Subtitle VTT files (free, instant — no Whisper cost)
+      2. Skool / Mux HLS streams (.m3u8)
+      3. Loom share/embed URLs
+      4. YouTube / youtu.be URLs
+      5. Vimeo URLs
+      6. Wistia / Bunny.net / generic video CDN URLs
+      7. Direct .mp4 / .webm / .m4a URLs
 
     Returns list of dicts:
-      [{"type": "hls"|"loom", "url": str, "priority": int}]
+      [{"type": "subtitle"|"hls"|"loom"|"youtube"|"vimeo"|"mp4"|"generic",
+        "url": str, "priority": int}]
     """
     results = []
     seen = set()
     intercepted_urls = intercepted_urls or []
 
     def add(type_, url, priority=5):
+        url = url.strip().rstrip("\"'\\")
         if url and url not in seen and url.startswith("http"):
             seen.add(url)
             results.append({"type": type_, "url": url, "priority": priority})
+            return True
+        return False
 
-    print(f"[Stage2] Filtering for Skool HLS + Loom from {len(intercepted_urls)} intercepted URL(s)...")
-
-    # 1. Intercepted network URLs — only keep Skool HLS and Loom
     EXCLUDE = re.compile(
-        r"(thumbnail|\.png|\.jpg|\.jpeg|\.gif|\.webp|storyboard|/poster|\.vtt)",
+        r"(thumbnail|\.png|\.jpg|\.jpeg|\.gif|\.webp|storyboard|/poster)",
         re.IGNORECASE,
     )
+
+    print(f"[Stage2] Processing {len(intercepted_urls)} intercepted URL(s)...")
+
+    # ── 1. Process intercepted network URLs ──────────────────────────────
     for url in intercepted_urls:
-        # Handle subtitle VTT URLs tagged with __subtitle__ prefix
+        # Subtitle VTT URLs tagged with __subtitle__ prefix
         if url.startswith("__subtitle__"):
             real_url = url[len("__subtitle__"):]
             if real_url not in seen:
@@ -575,47 +591,133 @@ def extract_video_urls_from_dom(page_source, intercepted_urls=None):
         if EXCLUDE.search(url):
             continue
 
-        # Skool / Mux HLS streams — stream.video.skool.com is the primary CDN
-        is_skool_hls = (
-            (
-                "stream.video.skool.com" in url
-                or "stream.mux.com" in url
-                or "video.skool.com" in url
-                or "image.video.skool.com" in url
-            )
-            and ".m3u8" in url
-        )
-        # Accept stream.video.skool.com even without .m3u8 (it IS the HLS URL)
-        is_skool_stream = "stream.video.skool.com" in url
-        is_generic_hls = ".m3u8" in url and "skool.com" in url
-        if is_skool_hls or is_skool_stream or is_generic_hls:
+        # Skool / Mux HLS streams
+        if ("stream.video.skool.com" in url or "stream.mux.com" in url
+                or "video.skool.com" in url or "image.video.skool.com" in url):
             add("hls", url, priority=1)
             continue
-        # Loom share URLs
+
+        # Generic HLS
+        if ".m3u8" in url:
+            add("hls", url, priority=1)
+            continue
+
+        # Loom
         if "loom.com" in url:
             m = re.search(r"loom\.com/(?:share|embed)/([a-f0-9-]+)", url)
             if m:
                 add("loom", f"https://www.loom.com/share/{m.group(1)}", priority=2)
+            continue
 
-    # 2. Parse rendered DOM — only Loom iframes (Skool HLS comes from network intercept)
+        # YouTube
+        if "youtube.com/watch" in url or "youtu.be/" in url:
+            add("youtube", url, priority=3)
+            continue
+
+        # Vimeo
+        if "vimeo.com" in url and re.search(r"vimeo\.com/\d+", url):
+            add("vimeo", url, priority=3)
+            continue
+
+        # Wistia / Bunny.net / other known video CDNs
+        if ("wistia.com" in url or "bunny.net" in url or "fast.wistia" in url
+                or "cdn.embedly.com" in url):
+            add("generic", url, priority=4)
+            continue
+
+        # Direct video files
+        if re.search(r"\.(mp4|webm|m4a|mov|avi|mkv)(\?|$)", url, re.IGNORECASE):
+            add("mp4", url, priority=4)
+            continue
+
+    # ── 2. Parse rendered DOM for iframes and video elements ─────────────
     soup = BeautifulSoup(page_source, "html.parser")
+
+    # Loom iframes
     for iframe in soup.find_all("iframe"):
         src = iframe.get("src", "")
+        if not src:
+            continue
         m = re.search(r"loom\.com/embed/([a-f0-9-]+)", src)
         if m:
             add("loom", f"https://www.loom.com/share/{m.group(1)}", priority=2)
+            continue
+        # YouTube iframes
+        yt = re.search(r"youtube\.com/embed/([a-zA-Z0-9_-]+)", src)
+        if yt:
+            add("youtube", f"https://www.youtube.com/watch?v={yt.group(1)}", priority=3)
+            continue
+        # Vimeo iframes
+        vi = re.search(r"player\.vimeo\.com/video/(\d+)", src)
+        if vi:
+            add("vimeo", f"https://vimeo.com/{vi.group(1)}", priority=3)
+            continue
 
-    # 3. Also scan raw HTML for Loom share links and Skool HLS patterns
-    for m in re.finditer(r'(https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*)', page_source, re.IGNORECASE):
-        url = m.group(1).rstrip("\"'")
-        if "skool.com" in url or "mux.com" in url:
+    # <video src="..."> elements
+    for video_el in soup.find_all("video"):
+        src = video_el.get("src", "")
+        if src and src.startswith("http") and not EXCLUDE.search(src):
+            if ".m3u8" in src:
+                add("hls", src, priority=1)
+            else:
+                add("mp4", src, priority=4)
+        for source_el in video_el.find_all("source"):
+            src = source_el.get("src", "")
+            if src and src.startswith("http") and not EXCLUDE.search(src):
+                if ".m3u8" in src:
+                    add("hls", src, priority=1)
+                else:
+                    add("mp4", src, priority=4)
+
+    # mux-video / mux-player custom elements
+    for mux_el in soup.find_all(["mux-video", "mux-player"]):
+        src = mux_el.get("src", "")
+        if src and src.startswith("http"):
+            add("hls", src, priority=1)
+
+    # ── 3. Scan raw HTML text for video URLs ─────────────────────────────
+    # HLS .m3u8 URLs
+    for m in re.finditer(r'(https?://[^\s"\'<>\\]+\.m3u8[^\s"\'<>\\]*)', page_source, re.IGNORECASE):
+        url = m.group(1).rstrip("\"'\\")
+        if not EXCLUDE.search(url):
             add("hls", url, priority=1)
 
+    # stream.video.skool.com URLs (may not have .m3u8 extension)
+    for m in re.finditer(r'(https?://stream\.video\.skool\.com/[^\s"\'<>\\]+)', page_source, re.IGNORECASE):
+        url = m.group(1).rstrip("\"'\\")
+        if not EXCLUDE.search(url):
+            add("hls", url, priority=1)
+
+    # Loom share/embed links in HTML
     for m in re.finditer(r'loom\.com/(?:share|embed)/([a-f0-9-]+)', page_source, re.IGNORECASE):
         add("loom", f"https://www.loom.com/share/{m.group(1)}", priority=2)
 
+    # YouTube links in HTML
+    for m in re.finditer(r'(https?://(?:www\.)?youtube\.com/watch\?[^\s"\'<>\\]+)', page_source, re.IGNORECASE):
+        add("youtube", m.group(1).rstrip("\"'\\"), priority=3)
+    for m in re.finditer(r'(https?://youtu\.be/[a-zA-Z0-9_-]+)', page_source, re.IGNORECASE):
+        add("youtube", m.group(1).rstrip("\"'\\"), priority=3)
+
+    # Vimeo links in HTML
+    for m in re.finditer(r'(https?://(?:www\.)?vimeo\.com/\d+[^\s"\'<>\\]*)', page_source, re.IGNORECASE):
+        add("vimeo", m.group(1).rstrip("\"'\\"), priority=3)
+
+    # Direct mp4/webm/m4a URLs in HTML
+    for m in re.finditer(r'(https?://[^\s"\'<>\\]+\.(?:mp4|webm|m4a|mov)[^\s"\'<>\\]*)', page_source, re.IGNORECASE):
+        url = m.group(1).rstrip("\"'\\")
+        if not EXCLUDE.search(url):
+            add("mp4", url, priority=4)
+
+    # VTT subtitle URLs in HTML
+    for m in re.finditer(r'(https?://[^\s"\'<>\\]+\.vtt[^\s"\'<>\\]*)', page_source, re.IGNORECASE):
+        url = m.group(1).rstrip("\"'\\")
+        if "storyboard" not in url.lower():
+            if url not in seen:
+                seen.add(url)
+                results.append({"type": "subtitle", "url": url, "priority": 0})
+
     results.sort(key=lambda x: x["priority"])
-    print(f"[Stage2] Accepted {len(results)} source(s): {[r['type'] for r in results]}")
+    print(f"[Stage2] Found {len(results)} source(s): {[(r['type'], r['url'][:60]) for r in results]}")
     return results
 
 

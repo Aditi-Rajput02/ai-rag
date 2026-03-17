@@ -1,6 +1,6 @@
 import React from 'react';
 
-function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, loading, transcript, pipelineTranscript, pipelineSources, pipelinePageHtml }) {
+function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, onExtractHtml, loading, transcript, pipelineTranscript, pipelineSources, pipelinePageHtml, extractedHtml, extractHtmlStats, htmlVideoUrls, muxVideo }) {
   const [activeTab, setActiveTab] = React.useState('public');
   const [url, setUrl] = React.useState('');
   const [file, setFile] = React.useState(null);
@@ -14,6 +14,19 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, l
   const [agentLoginUrl, setAgentLoginUrl] = React.useState('https://www.skool.com/login');
   const [showAgentPwd, setShowAgentPwd] = React.useState(false);
   const [agentChunkSize, setAgentChunkSize] = React.useState(1000);
+  // HTML Extractor tab state
+  const [htmlPageUrl, setHtmlPageUrl] = React.useState('');
+  const [htmlUsername, setHtmlUsername] = React.useState('');
+  const [htmlPassword, setHtmlPassword] = React.useState('');
+  const [htmlLoginUrl, setHtmlLoginUrl] = React.useState('');
+  const [showHtmlPwd, setShowHtmlPwd] = React.useState(false);
+  const [htmlView, setHtmlView] = React.useState('html'); // 'html' | 'preview'
+
+  const handleExtractHtmlSubmit = (e) => {
+    e.preventDefault();
+    if (!htmlPageUrl) { alert('Please enter a page URL'); return; }
+    onExtractHtml({ page_url: htmlPageUrl, username: htmlUsername, password: htmlPassword, login_url: htmlLoginUrl });
+  };
 
   const handlePublicSubmit = (e) => {
     e.preventDefault();
@@ -69,6 +82,7 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, l
         <button style={tabBtn(activeTab === 'file')} onClick={() => setActiveTab('file')}>📄 Upload File</button>
         <button style={tabBtn(activeTab === 'skool')} onClick={() => setActiveTab('skool')}>🎓 Skool Video</button>
         <button style={tabBtn(activeTab === 'agent')} onClick={() => setActiveTab('agent')}>🤖 Agent Pipeline</button>
+        <button style={tabBtn(activeTab === 'htmlextract')} onClick={() => setActiveTab('htmlextract')}>🖥️ HTML Extractor</button>
       </div>
 
       {activeTab === 'public' && (
@@ -204,19 +218,7 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, l
           </form>
 
           {pipelineSources && pipelineSources.length > 0 && (
-            <div style={{ marginTop: '16px', border: '1px solid #e0e7ff', borderRadius: '8px', overflow: 'hidden' }}>
-              <div style={{ background: '#eef2ff', borderBottom: '1px solid #c7d2fe', padding: '8px 14px' }}>
-                <span style={{ fontWeight: 600, fontSize: '13px', color: '#3730a3' }}>🔗 URLs Found ({pipelineSources.length})</span>
-              </div>
-              <ul style={{ margin: 0, padding: '10px 14px 10px 30px', background: '#fff', listStyle: 'disc' }}>
-                {pipelineSources.map((src, i) => (
-                  <li key={i} style={{ marginBottom: '6px', fontSize: '12px', wordBreak: 'break-all' }}>
-                    <span style={{ display: 'inline-block', background: '#e0e7ff', color: '#3730a3', borderRadius: '4px', padding: '1px 6px', fontSize: '11px', fontWeight: 600, marginRight: '6px', textTransform: 'uppercase' }}>{src.type}</span>
-                    <a href={src.url} target="_blank" rel="noopener noreferrer" style={{ color: '#4f46e5', textDecoration: 'none' }}>{src.url}</a>
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <VideoUrlsPanel sources={pipelineSources} />
           )}
 
           {pipelineTranscript && (
@@ -247,6 +249,237 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, l
 
           {pipelinePageHtml && <PageHtmlViewer html={pipelinePageHtml} />}
         </div>
+      )}
+
+      {activeTab === 'htmlextract' && (
+        <div>
+          <form onSubmit={handleExtractHtmlSubmit}>
+            <div style={{ background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '6px', padding: '10px 14px', fontSize: '12px', color: '#9a3412', marginBottom: '12px' }}>
+              <strong>🖥️ HTML Extractor</strong><br /><br />
+              Renders any page in a real browser (Playwright), then returns the full rendered HTML with all inline &lt;style&gt; blocks intact.<br /><br />
+              <strong>✅ Works on:</strong> Any public or private (login-protected) page<br />
+              <strong>⏱️ Time:</strong> 10–30 seconds
+            </div>
+
+            <div style={fieldStyle}>
+              <label style={labelStyle}>Page URL <span style={{ color: 'red' }}>*</span></label>
+              <input style={inputStyle} type="text" value={htmlPageUrl} onChange={(e) => setHtmlPageUrl(e.target.value)} placeholder="https://example.com/page" disabled={loading} />
+            </div>
+
+            <div style={fieldStyle}>
+              <label style={labelStyle}>Login URL <span style={{ color: '#9ca3af' }}>(optional)</span></label>
+              <input style={inputStyle} type="text" value={htmlLoginUrl} onChange={(e) => setHtmlLoginUrl(e.target.value)} placeholder="https://example.com/login" disabled={loading} />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>Email / Username <span style={{ color: '#9ca3af' }}>(optional)</span></label>
+                <input style={inputStyle} type="text" value={htmlUsername} onChange={(e) => setHtmlUsername(e.target.value)} placeholder="you@example.com" disabled={loading} autoComplete="username" />
+              </div>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>Password <span style={{ color: '#9ca3af' }}>(optional)</span></label>
+                <div style={{ position: 'relative' }}>
+                  <input style={{ ...inputStyle, paddingRight: '70px' }} type={showHtmlPwd ? 'text' : 'password'} value={htmlPassword} onChange={(e) => setHtmlPassword(e.target.value)} placeholder="••••••••" disabled={loading} autoComplete="current-password" />
+                  <button type="button" onClick={() => setShowHtmlPwd(!showHtmlPwd)} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#6b7280' }}>{showHtmlPwd ? 'Hide' : 'Show'}</button>
+                </div>
+              </div>
+            </div>
+
+            <button style={{ ...submitBtn, background: loading ? '#9ca3af' : '#ea580c', fontSize: '15px', padding: '11px 24px' }} type="submit" disabled={loading}>
+              {loading ? '🖥️ Extracting…' : '🖥️ Extract HTML'}
+            </button>
+          </form>
+
+          {extractHtmlStats && (
+            <div style={{ marginTop: '14px', padding: '10px 14px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', fontSize: '13px', color: '#9a3412' }}>
+              ✅ Extraction complete —&nbsp;
+              <strong>HTML:</strong> {extractHtmlStats.htmlSizeKb} KB &nbsp;|&nbsp;
+              <strong>Inline style blocks:</strong> {extractHtmlStats.inlineCssCount}
+            </div>
+          )}
+
+          {/* Mux Video Panel — shown when __NEXT_DATA__ Mux video is found */}
+          {muxVideo && <MuxVideoPanel mux={muxVideo} />}
+
+          {/* Video URLs found in the extracted HTML */}
+          {htmlVideoUrls && htmlVideoUrls.length > 0 && (
+            <VideoUrlsPanel sources={htmlVideoUrls} />
+          )}
+
+          {/* Show "no videos" notice only after extraction is done and no URLs found */}
+          {extractHtmlStats && !muxVideo && (!htmlVideoUrls || htmlVideoUrls.length === 0) && (
+            <div style={{ marginTop: '12px', padding: '10px 14px', background: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '8px', fontSize: '13px', color: '#6b7280', textAlign: 'center' }}>
+              ⚠️ No video URLs were detected in the extracted HTML.
+            </div>
+          )}
+
+          {extractedHtml && (
+            <div style={{ marginTop: '14px' }}>
+              <div style={{ display: 'flex', gap: '8px', marginBottom: '10px' }}>
+                {['html', 'preview'].map((v) => (
+                  <button key={v} onClick={() => setHtmlView(v)} style={{ padding: '5px 14px', borderRadius: '6px', border: htmlView === v ? '2px solid #ea580c' : '2px solid #d1d5db', background: htmlView === v ? '#ea580c' : '#fff', color: htmlView === v ? '#fff' : '#374151', cursor: 'pointer', fontWeight: htmlView === v ? 600 : 400, fontSize: '13px' }}>
+                    {v === 'html' ? '📄 HTML' : '👁 Preview'}
+                  </button>
+                ))}
+                <button onClick={() => { const b = new Blob([extractedHtml], { type: 'text/html' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'page.html'; a.click(); }} style={{ marginLeft: 'auto', padding: '5px 12px', borderRadius: '6px', border: '1px solid #6b7280', background: '#fff', fontSize: '12px', cursor: 'pointer', color: '#374151' }}>⬇ Download</button>
+                <button onClick={() => navigator.clipboard.writeText(extractedHtml)} style={{ padding: '5px 12px', borderRadius: '6px', border: '1px solid #6b7280', background: '#fff', fontSize: '12px', cursor: 'pointer', color: '#374151' }}>Copy</button>
+              </div>
+              {htmlView === 'html' && (
+                <textarea readOnly value={extractedHtml} style={{ width: '100%', boxSizing: 'border-box', height: '360px', padding: '12px', fontSize: '12px', lineHeight: '1.5', border: '1px solid #d1d5db', borderRadius: '6px', resize: 'vertical', fontFamily: 'monospace', color: '#1f2937', background: '#fff' }} />
+              )}
+              {htmlView === 'preview' && (
+                <iframe srcDoc={extractedHtml} sandbox="allow-same-origin" style={{ width: '100%', height: '480px', border: '1px solid #d1d5db', borderRadius: '6px', background: '#fff' }} title="HTML Preview" />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Type metadata for video source badges ────────────────────────────────────
+const TYPE_META = {
+  hls:        { icon: '🎬', label: 'HLS',        color: '#1d4ed8', bg: '#dbeafe' },
+  'mux-hls':  { icon: '🎬', label: 'Mux HLS',    color: '#92400e', bg: '#fef3c7' },
+  loom:       { icon: '🎥', label: 'Loom',       color: '#7c3aed', bg: '#ede9fe' },
+  youtube:    { icon: '▶️',  label: 'YouTube',    color: '#b91c1c', bg: '#fee2e2' },
+  vimeo:      { icon: '🎞️', label: 'Vimeo',      color: '#0369a1', bg: '#e0f2fe' },
+  mp4:        { icon: '📹', label: 'MP4',        color: '#065f46', bg: '#d1fae5' },
+  generic:    { icon: '🔗', label: 'Video',      color: '#92400e', bg: '#fef3c7' },
+  storyboard: { icon: '🗂️', label: 'Storyboard', color: '#6d28d9', bg: '#ede9fe' },
+  subtitle:   { icon: '📝', label: 'Subtitle',   color: '#374151', bg: '#f3f4f6' },
+};
+
+function VideoUrlsPanel({ sources }) {
+  const [copied, setCopied] = React.useState(null);
+
+  const copyUrl = (url, idx) => {
+    navigator.clipboard.writeText(url);
+    setCopied(idx);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
+  // Separate video sources from subtitles
+  const videoSources = sources.filter(s => s.type !== 'subtitle');
+  const subtitleSources = sources.filter(s => s.type === 'subtitle');
+
+  return (
+    <div style={{ marginTop: '16px', border: '1px solid #c7d2fe', borderRadius: '8px', overflow: 'hidden' }}>
+      {/* Header */}
+      <div style={{ background: '#eef2ff', borderBottom: '1px solid #c7d2fe', padding: '10px 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontWeight: 700, fontSize: '14px', color: '#3730a3' }}>
+          🔗 Extracted Video URLs
+        </span>
+        <span style={{ background: '#4f46e5', color: '#fff', borderRadius: '12px', padding: '1px 8px', fontSize: '12px', fontWeight: 600 }}>
+          {videoSources.length} video{videoSources.length !== 1 ? 's' : ''}
+        </span>
+        {subtitleSources.length > 0 && (
+          <span style={{ background: '#6b7280', color: '#fff', borderRadius: '12px', padding: '1px 8px', fontSize: '12px', fontWeight: 600 }}>
+            {subtitleSources.length} subtitle{subtitleSources.length !== 1 ? 's' : ''}
+          </span>
+        )}
+      </div>
+
+      {/* Video sources */}
+      {videoSources.length === 0 ? (
+        <div style={{ padding: '14px', background: '#fff', fontSize: '13px', color: '#6b7280', textAlign: 'center' }}>
+          ⚠️ No video URLs were detected on this page.
+        </div>
+      ) : (
+        <div style={{ background: '#fff' }}>
+          {videoSources.map((src, i) => {
+            const meta = TYPE_META[src.type] || TYPE_META.generic;
+            return (
+              <div key={i} style={{
+                padding: '10px 14px',
+                borderBottom: i < videoSources.length - 1 ? '1px solid #f3f4f6' : 'none',
+                display: 'flex', alignItems: 'flex-start', gap: '10px',
+              }}>
+                {/* Type badge */}
+                <span style={{
+                  display: 'inline-flex', alignItems: 'center', gap: '4px',
+                  background: meta.bg, color: meta.color,
+                  borderRadius: '5px', padding: '3px 8px',
+                  fontSize: '11px', fontWeight: 700,
+                  whiteSpace: 'nowrap', flexShrink: 0,
+                  minWidth: '70px', justifyContent: 'center',
+                }}>
+                  {meta.icon} {meta.label}
+                </span>
+
+                {/* URL */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <a
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      color: '#4f46e5', fontSize: '12px',
+                      wordBreak: 'break-all', textDecoration: 'none',
+                      lineHeight: '1.5',
+                    }}
+                    title={src.url}
+                  >
+                    {src.url}
+                  </a>
+                </div>
+
+                {/* Copy button */}
+                <button
+                  onClick={() => copyUrl(src.url, i)}
+                  style={{
+                    flexShrink: 0,
+                    background: copied === i ? '#16a34a' : '#f3f4f6',
+                    color: copied === i ? '#fff' : '#374151',
+                    border: 'none', borderRadius: '5px',
+                    padding: '4px 10px', fontSize: '11px',
+                    cursor: 'pointer', fontWeight: 600,
+                    transition: 'background 0.2s',
+                  }}
+                >
+                  {copied === i ? '✓ Copied' : 'Copy'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Subtitle sources (collapsible) */}
+      {subtitleSources.length > 0 && (
+        <details style={{ borderTop: '1px solid #e5e7eb' }}>
+          <summary style={{
+            padding: '8px 14px', background: '#f9fafb',
+            fontSize: '12px', color: '#6b7280', cursor: 'pointer',
+            fontWeight: 600, userSelect: 'none',
+          }}>
+            📝 {subtitleSources.length} Subtitle / VTT URL{subtitleSources.length !== 1 ? 's' : ''} (click to expand)
+          </summary>
+          <div style={{ background: '#fff' }}>
+            {subtitleSources.map((src, i) => (
+              <div key={i} style={{
+                padding: '8px 14px',
+                borderBottom: i < subtitleSources.length - 1 ? '1px solid #f3f4f6' : 'none',
+                display: 'flex', alignItems: 'center', gap: '10px',
+              }}>
+                <span style={{ background: '#f3f4f6', color: '#374151', borderRadius: '5px', padding: '2px 7px', fontSize: '11px', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                  📝 VTT
+                </span>
+                <a href={src.url} target="_blank" rel="noopener noreferrer"
+                  style={{ flex: 1, color: '#6b7280', fontSize: '11px', wordBreak: 'break-all', textDecoration: 'none' }}>
+                  {src.url}
+                </a>
+                <button
+                  onClick={() => copyUrl(src.url, `sub_${i}`)}
+                  style={{ flexShrink: 0, background: copied === `sub_${i}` ? '#16a34a' : '#f3f4f6', color: copied === `sub_${i}` ? '#fff' : '#374151', border: 'none', borderRadius: '5px', padding: '3px 8px', fontSize: '11px', cursor: 'pointer', fontWeight: 600 }}
+                >
+                  {copied === `sub_${i}` ? '✓' : 'Copy'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
     </div>
   );
@@ -321,6 +554,120 @@ function PageHtmlViewer({ html }) {
           />
         )
       )}
+    </div>
+  );
+}
+
+// ── Mux Video Panel ──────────────────────────────────────────────────────────
+function MuxVideoPanel({ mux }) {
+  const [copied, setCopied] = React.useState(null);
+
+  const copy = (text, key) => {
+    navigator.clipboard.writeText(text);
+    setCopied(key);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
+  const durationStr = mux.duration_ms
+    ? (() => {
+        const totalSec = Math.round(mux.duration_ms / 1000);
+        const h = Math.floor(totalSec / 3600);
+        const m = Math.floor((totalSec % 3600) / 60);
+        const s = totalSec % 60;
+        return h > 0
+          ? `${h}h ${m}m ${s}s`
+          : `${m}m ${s}s`;
+      })()
+    : null;
+
+  const rows = [
+    { label: '🎬 HLS Stream URL', value: mux.hls_url, key: 'hls' },
+    { label: '🖼️ Thumbnail URL', value: mux.thumbnail_url, key: 'thumb' },
+    { label: '📋 Storyboard VTT', value: mux.storyboard_url, key: 'storyboard' },
+  ];
+
+  return (
+    <div style={{ marginTop: '16px', border: '2px solid #f59e0b', borderRadius: '10px', overflow: 'hidden' }}>
+      {/* Header */}
+      <div style={{ background: '#fffbeb', borderBottom: '1px solid #fde68a', padding: '10px 16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 700, fontSize: '14px', color: '#92400e' }}>🎥 Mux Video Detected</span>
+        <span style={{ background: '#f59e0b', color: '#fff', borderRadius: '12px', padding: '2px 10px', fontSize: '12px', fontWeight: 700 }}>
+          {mux.playback_id}
+        </span>
+        {mux.status && (
+          <span style={{ background: mux.status === 'ready' ? '#d1fae5' : '#fee2e2', color: mux.status === 'ready' ? '#065f46' : '#991b1b', borderRadius: '12px', padding: '2px 10px', fontSize: '12px', fontWeight: 600 }}>
+            {mux.status === 'ready' ? '✅ Ready' : `⏳ ${mux.status}`}
+          </span>
+        )}
+        {durationStr && (
+          <span style={{ fontSize: '12px', color: '#78350f', fontWeight: 600 }}>⏱ {durationStr}</span>
+        )}
+        {mux.aspect_ratio && (
+          <span style={{ fontSize: '12px', color: '#78350f' }}>📐 {mux.aspect_ratio}</span>
+        )}
+      </div>
+
+      {/* Thumbnail preview */}
+      {mux.thumbnail_url && (
+        <div style={{ background: '#000', textAlign: 'center', maxHeight: '200px', overflow: 'hidden' }}>
+          <img
+            src={mux.thumbnail_url}
+            alt="Video thumbnail"
+            style={{ maxHeight: '200px', maxWidth: '100%', objectFit: 'contain' }}
+            onError={(e) => { e.target.style.display = 'none'; }}
+          />
+        </div>
+      )}
+
+      {/* URL rows */}
+      <div style={{ background: '#fff' }}>
+        {rows.map(({ label, value, key }) => value && (
+          <div key={key} style={{ padding: '10px 14px', borderBottom: '1px solid #fef3c7', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#92400e', whiteSpace: 'nowrap', minWidth: '140px', flexShrink: 0 }}>
+              {label}
+            </span>
+            <a
+              href={value}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ flex: 1, fontSize: '11px', color: '#1d4ed8', wordBreak: 'break-all', textDecoration: 'none', lineHeight: '1.5' }}
+            >
+              {value}
+            </a>
+            <button
+              onClick={() => copy(value, key)}
+              style={{ flexShrink: 0, background: copied === key ? '#16a34a' : '#fef3c7', color: copied === key ? '#fff' : '#92400e', border: '1px solid #f59e0b', borderRadius: '5px', padding: '3px 10px', fontSize: '11px', cursor: 'pointer', fontWeight: 600 }}
+            >
+              {copied === key ? '✓' : 'Copy'}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Token details (collapsible) */}
+      <details style={{ borderTop: '1px solid #fde68a' }}>
+        <summary style={{ padding: '8px 14px', background: '#fffbeb', fontSize: '12px', color: '#92400e', cursor: 'pointer', fontWeight: 600, userSelect: 'none' }}>
+          🔑 Signed Tokens (click to expand)
+        </summary>
+        <div style={{ background: '#fff', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {[
+            { label: 'Playback Token', value: mux.playback_token, key: 'pt' },
+            { label: 'Thumbnail Token', value: mux.thumbnail_token, key: 'tt' },
+            { label: 'Storyboard Token', value: mux.storyboard_token, key: 'st' },
+          ].map(({ label, value, key }) => value && (
+            <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: '#6b7280', minWidth: '130px', flexShrink: 0 }}>{label}</span>
+              <span style={{ flex: 1, fontSize: '10px', color: '#374151', wordBreak: 'break-all', fontFamily: 'monospace', lineHeight: '1.4' }}>{value}</span>
+              <button
+                onClick={() => copy(value, key)}
+                style={{ flexShrink: 0, background: copied === key ? '#16a34a' : '#f3f4f6', color: copied === key ? '#fff' : '#374151', border: 'none', borderRadius: '4px', padding: '2px 8px', fontSize: '10px', cursor: 'pointer', fontWeight: 600 }}
+              >
+                {copied === key ? '✓' : 'Copy'}
+              </button>
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }
