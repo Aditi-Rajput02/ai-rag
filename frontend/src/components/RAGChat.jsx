@@ -133,6 +133,8 @@ function RAGChat() {
     setLoading(true);
     setExtractedHtml('');
     setExtractHtmlStats(null);
+    setHtmlVideoUrls([]);
+    setMuxVideo(null);
     try {
       // Start async job
       const startResp = await axios.post(`${BACKEND}/extract-html`, {
@@ -169,13 +171,16 @@ function RAGChat() {
         }, POLL_INTERVAL);
       });
 
-      setExtractedHtml(result.html || '');
+      // Backend returns { status, result: { html, video_urls, ... } }
+      const data = result.result || result;
+      console.log('[HTMLExtract] result data:', data);
+      setExtractedHtml(data.html || '');
       setExtractHtmlStats({
-        htmlSizeKb: result.html_size_kb,
-        inlineCssCount: result.inline_css_count,
+        htmlSizeKb: data.html_size_kb,
+        inlineCssCount: data.inline_css_count,
       });
-      setHtmlVideoUrls(result.video_urls || []);
-      setMuxVideo(result.mux_video || null);
+      setHtmlVideoUrls(data.video_urls || []);
+      setMuxVideo(data.mux_video || null);
     } catch (error) {
       console.error(error);
       const msg = error.response?.data?.error || error.message || 'Unknown error';

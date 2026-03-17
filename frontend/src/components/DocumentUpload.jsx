@@ -21,10 +21,14 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, o
   const [htmlLoginUrl, setHtmlLoginUrl] = React.useState('');
   const [showHtmlPwd, setShowHtmlPwd] = React.useState(false);
   const [htmlView, setHtmlView] = React.useState('html'); // 'html' | 'preview'
+  // Track the last submitted URL so we can key panels to it (forces re-render on URL change)
+  const [lastExtractedUrl, setLastExtractedUrl] = React.useState('');
 
   const handleExtractHtmlSubmit = (e) => {
     e.preventDefault();
     if (!htmlPageUrl) { alert('Please enter a page URL'); return; }
+    // Track the URL being extracted so panels re-mount when URL changes
+    setLastExtractedUrl(htmlPageUrl);
     onExtractHtml({ page_url: htmlPageUrl, username: htmlUsername, password: htmlPassword, login_url: htmlLoginUrl });
   };
 
@@ -290,20 +294,28 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, o
             </button>
           </form>
 
+          {/* Loading spinner — shown while extraction is in progress */}
+          {loading && lastExtractedUrl && !extractHtmlStats && (
+            <div style={{ marginTop: '14px', padding: '14px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', fontSize: '13px', color: '#9a3412', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <span style={{ fontSize: '20px', animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+              <span>Extracting HTML from <strong style={{ wordBreak: 'break-all' }}>{lastExtractedUrl}</strong>…</span>
+            </div>
+          )}
+
           {extractHtmlStats && (
             <div style={{ marginTop: '14px', padding: '10px 14px', background: '#fff7ed', border: '1px solid #fed7aa', borderRadius: '8px', fontSize: '13px', color: '#9a3412' }}>
-              ✅ Extraction complete —&nbsp;
+              ✅ Extraction complete for <strong style={{ wordBreak: 'break-all' }}>{lastExtractedUrl}</strong> —&nbsp;
               <strong>HTML:</strong> {extractHtmlStats.htmlSizeKb} KB &nbsp;|&nbsp;
               <strong>Inline style blocks:</strong> {extractHtmlStats.inlineCssCount}
             </div>
           )}
 
-          {/* Mux Video Panel — shown when __NEXT_DATA__ Mux video is found */}
-          {muxVideo && <MuxVideoPanel mux={muxVideo} />}
+          {/* Mux Video Panel — key forces full re-mount when URL changes */}
+          {muxVideo && <MuxVideoPanel key={`mux-${lastExtractedUrl}`} mux={muxVideo} />}
 
-          {/* Video URLs found in the extracted HTML */}
+          {/* Video URLs found in the extracted HTML — key forces full re-mount when URL changes */}
           {htmlVideoUrls && htmlVideoUrls.length > 0 && (
-            <VideoUrlsPanel sources={htmlVideoUrls} />
+            <VideoUrlsPanel key={`videos-${lastExtractedUrl}`} sources={htmlVideoUrls} />
           )}
 
           {/* Show "no videos" notice only after extraction is done and no URLs found */}
