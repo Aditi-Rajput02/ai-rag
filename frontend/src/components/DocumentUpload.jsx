@@ -1,6 +1,6 @@
 import React from 'react';
 
-function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, onExtractHtml, loading, transcript, pipelineTranscript, pipelineSources, pipelinePageHtml, extractedHtml, extractHtmlStats, htmlVideoUrls, muxVideo }) {
+function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, onExtractHtml, loading, transcript, pipelineTranscript, pipelineSources, pipelinePageHtml, pipelineChunks, pipelineDocIds, extractedHtml, extractHtmlStats, htmlVideoUrls, muxVideo }) {
   const [activeTab, setActiveTab] = React.useState('public');
   const [url, setUrl] = React.useState('');
   const [file, setFile] = React.useState(null);
@@ -226,29 +226,11 @@ function DocumentUpload({ onUpload, onTranscribeSkoolPage, onRunAgentPipeline, o
           )}
 
           {pipelineTranscript && (
-            <div style={{ marginTop: '16px', border: '1px solid #d8b4fe', borderRadius: '8px', overflow: 'hidden' }}>
-              <div style={{ background: '#faf5ff', borderBottom: '1px solid #d8b4fe', padding: '8px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontWeight: 600, fontSize: '13px', color: '#6b21a8' }}>✅ Pipeline Transcript ({pipelineTranscript.length.toLocaleString()} characters) — Stored in RAG</span>
-                <button
-                  onClick={() => { navigator.clipboard.writeText(pipelineTranscript); }}
-                  style={{ background: 'none', border: '1px solid #7c3aed', borderRadius: '4px', padding: '3px 10px', fontSize: '12px', color: '#7c3aed', cursor: 'pointer' }}
-                >
-                  Copy
-                </button>
-              </div>
-              <textarea
-                readOnly
-                value={pipelineTranscript}
-                style={{
-                  width: '100%', boxSizing: 'border-box',
-                  height: '220px', padding: '12px',
-                  fontSize: '13px', lineHeight: '1.6',
-                  border: 'none', resize: 'vertical',
-                  fontFamily: 'inherit', color: '#1f2937',
-                  background: '#fff',
-                }}
-              />
-            </div>
+            <PipelineTranscriptPanel
+              transcript={pipelineTranscript}
+              chunks={pipelineChunks}
+              docIds={pipelineDocIds}
+            />
           )}
 
           {pipelinePageHtml && <PageHtmlViewer html={pipelinePageHtml} />}
@@ -680,6 +662,108 @@ function MuxVideoPanel({ mux }) {
           ))}
         </div>
       </details>
+    </div>
+  );
+}
+
+// ── Pipeline Transcript Panel ────────────────────────────────────────────────
+function PipelineTranscriptPanel({ transcript, chunks, docIds }) {
+  const [showDocIds, setShowDocIds] = React.useState(false);
+  const [copied, setCopied] = React.useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(transcript);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  const handleDownload = () => {
+    const blob = new Blob([transcript], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'transcript.txt';
+    a.click();
+  };
+
+  return (
+    <div style={{ marginTop: '20px', border: '2px solid #7c3aed', borderRadius: '10px', overflow: 'hidden' }}>
+      {/* ── Header with stats ── */}
+      <div style={{
+        background: 'linear-gradient(135deg, #4c1d95 0%, #7c3aed 100%)',
+        padding: '12px 16px',
+        display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap',
+      }}>
+        <span style={{ fontWeight: 700, fontSize: '14px', color: '#fff' }}>
+          ✅ Transcript Extracted &amp; Stored in RAG
+        </span>
+        <span style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', borderRadius: '12px', padding: '2px 10px', fontSize: '12px', fontWeight: 600 }}>
+          {transcript.length.toLocaleString()} chars
+        </span>
+        {chunks != null && (
+          <span style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', borderRadius: '12px', padding: '2px 10px', fontSize: '12px', fontWeight: 600 }}>
+            {chunks} chunks
+          </span>
+        )}
+        {docIds && docIds.length > 0 && (
+          <span style={{ background: 'rgba(255,255,255,0.2)', color: '#fff', borderRadius: '12px', padding: '2px 10px', fontSize: '12px', fontWeight: 600 }}>
+            {docIds.length} doc IDs
+          </span>
+        )}
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
+          <button
+            onClick={handleCopy}
+            style={{ background: copied ? '#16a34a' : 'rgba(255,255,255,0.15)', color: '#fff', border: '1px solid rgba(255,255,255,0.4)', borderRadius: '5px', padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: 600 }}
+          >
+            {copied ? '✓ Copied' : 'Copy'}
+          </button>
+          <button
+            onClick={handleDownload}
+            style={{ background: 'rgba(255,255,255,0.15)', color: '#fff', border: '1px solid rgba(255,255,255,0.4)', borderRadius: '5px', padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: 600 }}
+          >
+            ⬇ Download
+          </button>
+        </div>
+      </div>
+
+      {/* ── Doc IDs stored in vector DB ── */}
+      {docIds && docIds.length > 0 && (
+        <div style={{ background: '#f5f3ff', borderBottom: '1px solid #ddd6fe', padding: '8px 14px' }}>
+          <button
+            onClick={() => setShowDocIds(v => !v)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '12px', color: '#6d28d9', fontWeight: 600, padding: 0 }}
+          >
+            🗄️ ChromaDB Doc IDs: {docIds[0]} … {docIds[docIds.length - 1]} {showDocIds ? '▲' : '▼'}
+          </button>
+          {showDocIds && (
+            <div style={{ marginTop: '6px', display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              {docIds.map((id) => (
+                <span key={id} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '4px', padding: '2px 7px', fontSize: '11px', fontFamily: 'monospace' }}>
+                  {id}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Full transcript text ── */}
+      <textarea
+        readOnly
+        value={transcript}
+        style={{
+          width: '100%', boxSizing: 'border-box',
+          height: '320px', padding: '14px',
+          fontSize: '13px', lineHeight: '1.7',
+          border: 'none', resize: 'vertical',
+          fontFamily: 'inherit', color: '#1f2937',
+          background: '#fff',
+        }}
+      />
+
+      {/* ── Footer hint ── */}
+      <div style={{ background: '#f5f3ff', borderTop: '1px solid #ddd6fe', padding: '7px 14px', fontSize: '11px', color: '#7c3aed' }}>
+        💡 This transcript has been chunked and stored in ChromaDB. You can now ask questions about it in the chat below.
+      </div>
     </div>
   );
 }

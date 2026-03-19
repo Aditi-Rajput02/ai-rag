@@ -15,6 +15,8 @@ function RAGChat() {
   const [pipelineTranscript, setPipelineTranscript] = useState('');
   const [pipelineSources, setPipelineSources] = useState([]);
   const [pipelinePageHtml, setPipelinePageHtml] = useState('');
+  const [pipelineChunks, setPipelineChunks] = useState(null);
+  const [pipelineDocIds, setPipelineDocIds] = useState([]);
   // HTML Extractor state
   const [extractedHtml, setExtractedHtml] = useState('');
   const [extractHtmlStats, setExtractHtmlStats] = useState(null);
@@ -107,19 +109,19 @@ function RAGChat() {
         });
       };
 
-      const result = await poll();
-      const { full_text, sources_found, doc_ids, warning } = result;
-      if (full_text) {
-        setPipelineTranscript(full_text);
-      }
-      if (result.sources) {
-        setPipelineSources(result.sources);
-      }
-      if (result.page_html) {
-        setPipelinePageHtml(result.page_html);
-      }
-      if (warning) {
-        alert(`⚠️ Pipeline completed with warning:\n${warning}`);
+      const jobData = await poll();
+      // The job wrapper stores pipeline result in jobData.result
+      const result = jobData.result || jobData;
+      const { full_text, doc_ids, chunks, sources, page_html, error: pipelineError } = result;
+
+      if (full_text) setPipelineTranscript(full_text);
+      if (sources) setPipelineSources(sources);
+      if (page_html) setPipelinePageHtml(page_html);
+      if (chunks != null) setPipelineChunks(chunks);
+      if (doc_ids && doc_ids.length) setPipelineDocIds(doc_ids);
+
+      if (pipelineError) {
+        console.warn('[Agent Pipeline] Pipeline warning:', pipelineError);
       }
     } catch (error) {
       console.error(error);
@@ -214,6 +216,8 @@ function RAGChat() {
         pipelineTranscript={pipelineTranscript}
         pipelineSources={pipelineSources}
         pipelinePageHtml={pipelinePageHtml}
+        pipelineChunks={pipelineChunks}
+        pipelineDocIds={pipelineDocIds}
         extractedHtml={extractedHtml}
         extractHtmlStats={extractHtmlStats}
         htmlVideoUrls={htmlVideoUrls}

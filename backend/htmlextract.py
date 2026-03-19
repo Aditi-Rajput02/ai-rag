@@ -62,7 +62,7 @@ def _extract_mux_from_next_data(html: str) -> dict | None:
 
     # Build Mux signed URLs
     hls_url = (
-        f"https://stream.mux.com/{playback_id}.m3u8"
+        f"https://stream.video.skool.com/{playback_id}.m3u8"
         + (f"?token={playback_token}" if playback_token else "")
     )
     thumbnail_url = (
@@ -70,7 +70,7 @@ def _extract_mux_from_next_data(html: str) -> dict | None:
         + (f"?token={thumbnail_token}" if thumbnail_token else "")
     )
     storyboard_url = (
-        f"https://image.mux.com/{playback_id}/storyboard.vtt"
+        f"https://image.video.skool.com/{playback_id}/storyboard.vtt"
         + (f"?token={storyboard_token}" if storyboard_token else "")
     )
 
