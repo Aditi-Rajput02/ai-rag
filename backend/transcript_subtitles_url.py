@@ -77,17 +77,6 @@ def build_transcript(cues):
 
 
 def get_skool_transcript_audio(hls_url, save_files=False):
-    """
-    Extract transcript from a Skool/Mux video using HLS playlist.
-
-    Args:
-        hls_url (str): HLS m3u8 URL from mux_video
-        save_files (bool): optionally save transcript and vtt
-
-    Returns:
-        str: transcript
-    """
-
     print("Fetching master playlist...")
     master = fetch(hls_url)
 

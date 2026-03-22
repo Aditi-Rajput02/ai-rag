@@ -6,13 +6,6 @@ sentence-transformers
 chromadb
 openai
 python-dotenv
-pdfplumber
-python-docx
-selenium
-webdriver-manager
-yt-dlp
-youtube-transcript-api
-moviepy
 imageio-ffmpeg
 playwright
 langchain

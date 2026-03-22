@@ -273,9 +273,9 @@ const PIPELINE_STEPS = [
 
 function PipelinePanel({ loading, onRun }) {
   const [pageUrl,   setPageUrl]   = useState('');
-  const [username,  setUsername]  = useState('');
-  const [password,  setPassword]  = useState('');
-  const [loginUrl,  setLoginUrl]  = useState('https://www.skool.com/login');
+  const [username,  setUsername]  = useState(process.env.REACT_APP_EMAIL || '');
+  const [password,  setPassword]  = useState(process.env.REACT_APP_PASSWORD || '');
+  const [loginUrl,  setLoginUrl]  = useState(process.env.REACT_APP_LOGIN_URL || 'https://www.skool.com/login');
   const [chunkSize, setChunkSize] = useState(1000);
   const [showAdv,   setShowAdv]   = useState(false);
 
